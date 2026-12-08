@@ -56,11 +56,13 @@ input,select{display:block;width:100%;margin-top:4px;padding:10px;border:1px sol
 <nav id="nav"></nav>
 <dialog id="dlg">
 <form id="form">
-<label>Tipo<select name="tipo"><option value="despesa">Despesa</option><option value="receita">Receita</option><option value="guardar">Guardar dinheiro</option></select></label>
+<label>Tipo<select name="tipo"><option value="despesa">Despesa</option><option value="receita">Receita</option><option value="guardar">Guardar dinheiro</option><option value="transferir">Transferir entre bancos</option></select></label>
 <label>Descrição<input name="nome" required maxlength="60"></label>
 <label>Valor (R$)<input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required></label>
 <label>Data<input name="data" type="date" required></label>
-<label>Conta<select name="conta"><option>Mercado Pago</option><option>Dinheiro</option></select></label>
+<label>Banco ou carteira<input name="conta" list="contas" required pattern=".*\S.*" maxlength="30" autocomplete="off" placeholder="Ex.: Itaú"></label>
+<label id="paraOnde" hidden>Para qual banco<input name="destino" list="contas" pattern=".*\S.*" maxlength="30" autocomplete="off"></label>
+<datalist id="contas"></datalist>
 <label>Categoria<select name="cat"></select></label>
 <label>Situação<select name="pago"><option value="1">Já pago / recebido</option><option value="">Pendente</option></select></label>
 <button class="btn">Salvar lançamento</button> <button type="button" id="fechar">Cancelar</button>
@@ -82,21 +84,23 @@ function salvar(id,d){
   if(d)docs[id]=d;else delete docs[id];
   render();local();
 }
-function migrar(){
-  const v='Ita\u00fa',n='Mercado Pago';
-  for(const d of Object.values(docs))if(d.conta===v)d.conta=n;
-  if(docs.cfg&&v in docs.cfg){docs.cfg[n]=docs.cfg[v];delete docs.cfg[v]}
-}
 function iniciar(){
   try{docs=JSON.parse(localStorage.getItem('gastos'))||{}}catch(e){$('#aviso').textContent='Não foi possível ler os dados salvos.';return}
-  migrar();pronto=true;$('#aviso').textContent='';render();
+  pronto=true;$('#aviso').textContent='';render();
   navigator.storage?.persist?.();
 }
+const chave=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
+function contas(){
+  const m=new Map();
+  for(const n of [...Object.keys(docs.cfg||{}),...Object.values(docs).flatMap(d=>d.tipo?[d.conta,d.destino]:[])])if(n&&!m.has(chave(n)))m.set(chave(n),n);
+  return [...m.values()];
+}
+const canon=s=>contas().find(c=>chave(c)===chave(s))||s.trim().replace(/\s+/g,' ');
 const lista=()=>Object.entries(docs).filter(([,d])=>d.tipo).map(([id,d])=>({id,...d})).sort((a,b)=>a.data.localeCompare(b.data));
 const soma=(l,t,f=()=>true)=>l.filter(x=>x.tipo===t&&f(x)).reduce((s,x)=>s+x.valor,0);
 const card=(t,v,s,cor)=>`<div class="c" ${cor?`style="background:var(--${cor})"`:''}><small>${t}</small><b>${v}</b><small>${s}</small></div>`;
-const linha=x=>`<div class="c item"><div>${esc(x.nome)}<small>${x.data.split('-').reverse().join('/')}, ${esc(x.conta)}, ${esc(x.cat)}</small></div>
-<div style="flex:none;text-align:right;color:var(--${x.tipo==='despesa'?'desT':'recT'})">${x.tipo==='receita'?'+':'−'} ${R(x.valor)}<br>
+const linha=x=>`<div class="c item"><div>${esc(x.nome)}<small>${x.data.split('-').reverse().join('/')}, ${x.tipo==='transferir'?esc(x.conta)+' → '+esc(x.destino):esc(x.conta)+', '+esc(x.cat)}</small></div>
+<div style="flex:none;text-align:right;color:var(--${x.tipo==='despesa'?'desT':x.tipo==='transferir'?'mut':'recT'})">${x.tipo==='receita'?'+':x.tipo==='transferir'?'⇄':'−'} ${R(x.valor)}<br>
 <button class="chip" data-pago="${esc(x.id)}">${x.pago?'✓ Pago':'Pendente'}</button> <button class="chip" data-del="${esc(x.id)}">${apagar===x.id?'Excluir?':'✕'}</button></div></div>`;
 
 function render(){
@@ -106,14 +110,14 @@ function render(){
   $('#mes').textContent=ref.toLocaleDateString('pt-BR',{month:'short'}).replace('.','').replace(/^./,c=>c.toUpperCase())+' '+ref.getFullYear();
   let h='';
   if(aba===0){
-    const conta=n=>(+cfg[n]||0)+l.filter(x=>x.pago&&x.conta===n).reduce((s,x)=>s+(x.tipo==='receita'?x.valor:-x.valor),0);
-    const saldo=conta('Mercado Pago')+conta('Dinheiro');
+    const conta=n=>(+cfg[n]||0)+l.filter(x=>x.pago).reduce((s,x)=>s+(x.conta===n?(x.tipo==='receita'?x.valor:-x.valor):0)+(x.tipo==='transferir'&&x.destino===n?x.valor:0),0);
+    const saldo=contas().reduce((s,n)=>s+conta(n),0);
     const pend=l.filter(x=>!x.pago&&x.data.slice(0,7)<=m);
     const aPagar=soma(pend,'despesa'),aRec=soma(pend,'receita');
     const rec=soma(doMes,'receita'),des=soma(doMes,'despesa'),guar=soma(doMes,'guardar'),total=soma(l,'guardar',x=>x.pago);
     const pct=v=>rec?Math.round(v/rec*100)+'%':'0%';
     h=`<div class="c saldo"><small>Saldo disponível nas contas</small><b>${R(saldo)}</b><small>Previsão para o fim do mês: <strong>${R(saldo+aRec-aPagar-soma(pend,'guardar'))}</strong></small>
-    <div class="pills"><span>Mercado Pago <strong>${R(conta('Mercado Pago'))}</strong></span><span>Dinheiro <strong>${R(conta('Dinheiro'))}</strong></span></div></div><div class="grid">`+
+    <div class="pills">${contas().filter(n=>Math.round(conta(n)*100)).map(n=>`<span>${esc(n)} <strong>${R(conta(n))}</strong></span>`).join('')||'<small>Nenhum banco com saldo no momento.</small>'}</div></div><div class="grid">`+
     card('Receitas',R(rec),'Recebido '+R(soma(doMes,'receita',x=>x.pago)),'rec')+
     card('Despesas',R(des),'Pago '+R(soma(doMes,'despesa',x=>x.pago)),'des')+
     card('Resultado do mês',R(rec-des),'Mês anterior '+R(soma(antes,'receita')-soma(antes,'despesa')),'res')+
@@ -129,7 +133,7 @@ function render(){
       const g=soma(doMes,'despesa',x=>x.cat===c),lim=+metas[c]||0;
       return `<div class="c" style="margin-bottom:10px"><label>${c}: gasto ${R(g)}${lim&&g>lim?' (acima do limite)':''}<input type="number" min="0" data-meta="${i}" value="${lim||''}" placeholder="Limite em R$"></label><progress style="width:100%;accent-color:var(--ac)" max="${lim||1}" value="${lim?Math.min(g,lim):0}"></progress></div>`}).join('');
   }else{
-    h='<div class="c"><p>Saldo inicial de cada conta</p>'+['Mercado Pago','Dinheiro'].map(n=>`<label>${n}<input type="number" step="0.01" data-cfg="${n}" value="${+cfg[n]||''}" placeholder="0,00"></label>`).join('')+'</div><div class="c" style="margin-top:12px"><p>Cópia de segurança</p><button class="btn" id="exportar">Baixar backup</button><label style="margin-top:14px">Restaurar um backup<input type="file" id="importar" accept=".json"></label></div>';
+    h='<div class="c"><p>Saldo inicial de cada conta</p>'+contas().map(n=>`<label>${esc(n)}<input type="number" step="0.01" data-cfg="${esc(n)}" value="${+cfg[n]||''}" placeholder="0,00"></label>`).join('')+'<label>Adicionar banco<input data-novo maxlength="30" placeholder="Nome do banco"></label></div><div class="c" style="margin-top:12px"><p>Cópia de segurança</p><button class="btn" id="exportar">Baixar backup</button><label style="margin-top:14px">Restaurar um backup<input type="file" id="importar" accept=".json"></label></div>';
   }
   $('#tela').innerHTML=h;
   $('#nav').innerHTML=ABAS.map(([n,i],k)=>`<button data-aba="${k}" class="${k===aba?'on':''}"><i>${i}</i>${n}</button>`).join('');
@@ -145,13 +149,21 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
   const {meta,cfg}=e.target.dataset,v=+e.target.value||0;
   if(meta)salvar('metas',{...docs.metas,[CATS[meta]]:v});
+  if('novo' in e.target.dataset&&e.target.value.trim()){const n=canon(e.target.value);salvar('cfg',{...docs.cfg,[n]:+docs.cfg?.[n]||0})}
   if(cfg)salvar('cfg',{...docs.cfg,[cfg]:v});
 });
 const f=$('#form');
 f.cat.innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');
-$('#fab').onclick=()=>{if(!pronto)return;f.reset();f.data.value=iso(new Date()).startsWith(iso(ref).slice(0,7))?iso(new Date()):iso(ref);$('#dlg').showModal()};
+$('#fab').onclick=()=>{if(!pronto)return;f.reset();tipoMudou();$('#contas').innerHTML=[...new Set([...contas(),'Mercado Pago','Dinheiro'])].map(n=>`<option value="${esc(n)}">`).join('');f.data.value=iso(new Date()).startsWith(iso(ref).slice(0,7))?iso(new Date()):iso(ref);$('#dlg').showModal()};
 $('#fechar').onclick=()=>$('#dlg').close();
-f.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.valor=+d.valor;d.pago=!!d.pago;salvar('l'+Date.now()+Math.random().toString(36).slice(2,6),d);$('#dlg').close()};
+function tipoMudou(){const t=f.tipo.value==='transferir';$('#paraOnde').hidden=!t;f.destino.required=t;f.destino.disabled=!t;f.destino.setCustomValidity('')}
+f.tipo.onchange=tipoMudou;
+f.conta.oninput=f.destino.oninput=()=>f.destino.setCustomValidity('');
+f.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.valor=+d.valor;d.conta=canon(d.conta);
+if(d.tipo==='transferir'){
+  d.destino=canon(d.destino);
+  if(chave(d.destino)===chave(d.conta)){f.destino.setCustomValidity('Escolha um banco diferente do de origem.');f.destino.reportValidity();return}
+}else delete d.destino;d.pago=!!d.pago;salvar('l'+Date.now()+Math.random().toString(36).slice(2,6),d);$('#dlg').close()};
 $('#ant').onclick=()=>{ref.setMonth(ref.getMonth()-1);render()};
 $('#prox').onclick=()=>{ref.setMonth(ref.getMonth()+1);render()};
 document.addEventListener('click',e=>{
@@ -164,8 +176,8 @@ document.addEventListener('change',async e=>{
   if(e.target.id!=='importar'||!e.target.files[0])return;
   try{
     const n=JSON.parse(await e.target.files[0].text());
-    for(const x of Object.values(n))if(x.tipo&&!(['receita','despesa','guardar'].includes(x.tipo)&&Number.isFinite(x.valor)&&/^\d{4}-\d\d-\d\d$/.test(x.data)))throw 0;
-    Object.assign(docs,n);migrar();render();local();$('#aviso').textContent='Backup restaurado.';
+    for(const x of Object.values(n))if(x.tipo&&!(['receita','despesa','guardar','transferir'].includes(x.tipo)&&typeof x.conta==='string'&&Number.isFinite(x.valor)&&/^\d{4}-\d\d-\d\d$/.test(x.data)))throw 0;
+    Object.assign(docs,n);render();local();$('#aviso').textContent='Backup restaurado.';
   }catch(err){$('#aviso').textContent='Esse arquivo não é um backup válido.'}
 });
 render();iniciar();
