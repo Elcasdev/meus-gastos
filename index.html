@@ -70,7 +70,8 @@ input,select{display:block;width:100%;margin-top:4px;padding:10px;border:1px sol
 <label>Banco ou carteira<input name="conta" list="contas" required pattern=".*\S.*" maxlength="30" autocomplete="off" placeholder="Ex.: Itaú"></label>
 <label id="paraOnde" hidden>Para qual banco<input name="destino" list="contas" pattern=".*\S.*" maxlength="30" autocomplete="off"></label>
 <datalist id="contas"></datalist>
-<label>Categoria<select name="cat"></select></label>
+<label id="campoCat">Categoria<input name="cat" list="cats" required pattern=".*\S.*" maxlength="30" autocomplete="off" placeholder="Escolha ou escreva"></label>
+<datalist id="cats"></datalist>
 <label>Situação<select name="pago"><option value="1">Já pago / recebido</option><option value="">Pendente</option></select></label>
 <button class="btn">Salvar lançamento</button> <button type="button" id="fechar">Cancelar</button>
 </form>
@@ -142,6 +143,12 @@ function contas(){
   return [...m.values()];
 }
 const canon=s=>contas().find(c=>chave(c)===chave(s))||s.trim().replace(/\s+/g,' ');
+function cats(){
+  const m=new Map();
+  for(const n of [...CATS,...Object.values(docs).map(d=>d.tipo&&d.tipo!=='transferir'?d.cat:null),...Object.entries(docs.metas||{}).filter(([,v])=>v>0).map(([k])=>k)])if(n&&!m.has(chave(n)))m.set(chave(n),n);
+  return [...m.values()];
+}
+const canonCat=s=>cats().find(c=>chave(c)===chave(s))||s.trim().replace(/\s+/g,' ');
 const lista=()=>Object.entries(docs).filter(([,d])=>d.tipo).map(([id,d])=>({id,...d})).sort((a,b)=>a.data.localeCompare(b.data));
 const soma=(l,t,f=()=>true)=>l.filter(x=>x.tipo===t&&f(x)).reduce((s,x)=>s+x.valor,0);
 const card=(t,v,s,cor)=>`<div class="c" ${cor?`style="background:var(--${cor})"`:''}><small>${t}</small><b>${v}</b><small>${s}</small></div>`;
@@ -175,9 +182,9 @@ function render(){
   }else if(aba===2){
     h=l.filter(x=>!x.pago&&x.data.slice(0,7)<=m).map(linha).join('')||'<p class="vazio">Nenhuma conta pendente até o fim deste mês.</p>';
   }else if(aba===3){
-    h='<p class="vazio" style="padding:0">Defina um limite mensal por categoria.</p>'+CATS.map((c,i)=>{
+    h='<p class="vazio" style="padding:0">Defina um limite mensal por categoria.</p>'+cats().map((c,i)=>{
       const g=soma(doMes,'despesa',x=>x.cat===c),lim=+metas[c]||0;
-      return `<div class="c" style="margin-bottom:10px"><label>${c}: gasto ${R(g)}${lim&&g>lim?' (acima do limite)':''}<input type="number" min="0" data-meta="${i}" value="${lim||''}" placeholder="Limite em R$"></label><progress style="width:100%;accent-color:var(--ac)" max="${lim||1}" value="${lim?Math.min(g,lim):0}"></progress></div>`}).join('');
+      return `<div class="c" style="margin-bottom:10px"><label>${esc(c)}: gasto ${R(g)}${lim&&g>lim?' (acima do limite)':''}<input type="number" min="0" data-meta="${i}" value="${lim||''}" placeholder="Limite em R$"></label><progress style="width:100%;accent-color:var(--ac)" max="${lim||1}" value="${lim?Math.min(g,lim):0}"></progress></div>`}).join('');
   }else{
     h='<div class="c"><p>Saldo inicial de cada conta</p>'+contas().map(n=>`<label>${esc(n)}<input type="number" step="0.01" data-cfg="${esc(n)}" value="${+cfg[n]||''}" placeholder="0,00"></label>`).join('')+'<label>Adicionar banco<input data-novo maxlength="30" placeholder="Nome do banco"></label></div><div class="c" style="margin-top:12px"><p>Cópia de segurança</p><button class="btn" id="exportar">Baixar backup</button><label style="margin-top:14px">Restaurar um backup<input type="file" id="importar" accept=".json"></label></div><div class="c" style="margin-top:12px"><p>Conta: '+esc(auth?.currentUser?.email||'')+'</p>'+(antigos()?'<button class="btn" id="enviar">Enviar dados antigos deste aparelho</button> ':'')+'<button id="sair">Sair</button></div>';
   }
@@ -194,18 +201,17 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
   const {meta,cfg}=e.target.dataset,v=+e.target.value||0;
-  if(meta)salvar('metas',{...docs.metas,[CATS[meta]]:v});
+  if(meta)salvar('metas',{...docs.metas,[cats()[meta]]:v});
   if('novo' in e.target.dataset&&e.target.value.trim()){const n=canon(e.target.value);salvar('cfg',{...docs.cfg,[n]:+docs.cfg?.[n]||0})}
   if(cfg)salvar('cfg',{...docs.cfg,[cfg]:v});
 });
 const f=$('#form');
-f.cat.innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');
-$('#fab').onclick=()=>{if(!pronto)return;f.reset();tipoMudou();$('#contas').innerHTML=[...new Set([...contas(),'Mercado Pago','Dinheiro'])].map(n=>`<option value="${esc(n)}">`).join('');f.data.value=iso(new Date()).startsWith(iso(ref).slice(0,7))?iso(new Date()):iso(ref);$('#dlg').showModal()};
+$('#fab').onclick=()=>{if(!pronto)return;f.reset();tipoMudou();$('#cats').innerHTML=cats().map(n=>`<option value="${esc(n)}">`).join('');$('#contas').innerHTML=[...new Set([...contas(),'Mercado Pago','Dinheiro'])].map(n=>`<option value="${esc(n)}">`).join('');f.data.value=iso(new Date()).startsWith(iso(ref).slice(0,7))?iso(new Date()):iso(ref);$('#dlg').showModal()};
 $('#fechar').onclick=()=>$('#dlg').close();
-function tipoMudou(){const t=f.tipo.value==='transferir';$('#paraOnde').hidden=!t;f.destino.required=t;f.destino.disabled=!t;f.destino.setCustomValidity('')}
+function tipoMudou(){const t=f.tipo.value==='transferir';$('#paraOnde').hidden=!t;f.destino.required=t;f.destino.disabled=!t;$('#campoCat').hidden=t;f.cat.disabled=t;f.destino.setCustomValidity('')}
 f.tipo.onchange=tipoMudou;
 f.conta.oninput=f.destino.oninput=()=>f.destino.setCustomValidity('');
-f.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.valor=+d.valor;d.conta=canon(d.conta);
+f.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.valor=+d.valor;d.conta=canon(d.conta);if(d.cat)d.cat=canonCat(d.cat);
 if(d.tipo==='transferir'){
   d.destino=canon(d.destino);
   if(chave(d.destino)===chave(d.conta)){f.destino.setCustomValidity('Escolha um banco diferente do de origem.');f.destino.reportValidity();return}
