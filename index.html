@@ -169,8 +169,8 @@ function render(){
     const aPagar=soma(pend,'despesa'),aRec=soma(pend,'receita');
     const rec=soma(doMes,'receita'),des=soma(doMes,'despesa'),guar=soma(doMes,'guardar'),total=soma(l,'guardar',x=>x.pago);
     const pct=v=>rec?Math.round(v/rec*100)+'%':'0%';
-    h=`<div class="c saldo"><small>Saldo disponível nas contas</small><b>${R(saldo)}</b><small>Previsão para o fim do mês: <strong>${R(saldo+aRec-aPagar-soma(pend,'guardar'))}</strong></small>
-    <div class="pills">${contas().filter(n=>Math.round(conta(n)*100)).map(n=>`<span>${esc(n)} <strong>${R(conta(n))}</strong></span>`).join('')||'<small>Nenhum banco com saldo no momento.</small>'}</div></div><div class="grid">`+
+    h=`<div class="c saldo" style="cursor:pointer"><small>Saldo disponível nas contas</small><b>${R(saldo)}</b><small>Previsão para o fim do mês: <strong>${R(saldo+aRec-aPagar-soma(pend,'guardar'))}</strong></small>
+    <div class="pills">${contas().filter(n=>Math.round(conta(n)*100)).map(n=>`<span data-banco="${esc(n)}">${esc(n)} <strong>${R(conta(n))}</strong></span>`).join('')||'<small>Nenhum banco com saldo no momento.</small>'}</div><div class="pills"><button class="btn" data-tipo="receita">+ Receita</button><button class="btn" data-tipo="despesa">− Despesa</button></div></div><div class="grid">`+
     card('Receitas',R(rec),'Recebido '+R(soma(doMes,'receita',x=>x.pago)),'rec')+
     card('Despesas',R(des),'Pago '+R(soma(doMes,'despesa',x=>x.pago)),'des')+
     card('Resultado do mês',R(rec-des),'Mês anterior '+R(soma(antes,'receita')-soma(antes,'despesa')),'res')+
@@ -206,7 +206,12 @@ document.addEventListener('change',e=>{
   if(cfg)salvar('cfg',{...docs.cfg,[cfg]:v});
 });
 const f=$('#form');
-$('#fab').onclick=()=>{if(!pronto)return;f.reset();tipoMudou();$('#cats').innerHTML=cats().map(n=>`<option value="${esc(n)}">`).join('');$('#contas').innerHTML=[...new Set([...contas(),'Mercado Pago','Dinheiro'])].map(n=>`<option value="${esc(n)}">`).join('');f.data.value=iso(new Date()).startsWith(iso(ref).slice(0,7))?iso(new Date()):iso(ref);$('#dlg').showModal()};
+function novo(tipo='despesa',banco=''){if(!pronto)return;f.reset();f.tipo.value=tipo;f.conta.value=banco;tipoMudou();$('#cats').innerHTML=cats().map(n=>`<option value="${esc(n)}">`).join('');$('#contas').innerHTML=[...new Set([...contas(),'Mercado Pago','Dinheiro'])].map(n=>`<option value="${esc(n)}">`).join('');f.data.value=iso(new Date()).startsWith(iso(ref).slice(0,7))?iso(new Date()):iso(ref);$('#dlg').showModal()}
+$('#fab').onclick=()=>novo();
+// toque no cartão de saldo: abre o lançamento (no banco tocado, se for o caso)
+document.addEventListener('click',e=>{
+  if(e.target.closest('.saldo'))novo(e.target.closest('[data-tipo]')?.dataset.tipo,e.target.closest('[data-banco]')?.dataset.banco);
+});
 $('#fechar').onclick=()=>$('#dlg').close();
 function tipoMudou(){const t=f.tipo.value==='transferir';$('#paraOnde').hidden=!t;f.destino.required=t;f.destino.disabled=!t;$('#campoCat').hidden=t;f.cat.disabled=t;f.destino.setCustomValidity('')}
 f.tipo.onchange=tipoMudou;
