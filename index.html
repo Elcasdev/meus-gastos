@@ -43,17 +43,24 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);bord
 label{display:block;font-size:.85rem;color:var(--mut);margin-bottom:10px}
 input,select{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
 .btn{background:var(--fab);border-radius:14px;padding:11px 18px;font-weight:600}
+[hidden]{display:none!important}
+#login{max-width:380px;margin:40px auto}
+#login button{margin:4px 4px 0 0}
 #aviso{color:var(--desT);font-size:.85rem}
 </style>
 </head>
 <body>
-<main>
+<section id="login" class="c" hidden><h1>Meus Gastos</h1><form id="entrar">
+<label>E-mail<input name="email" type="email" required autocomplete="username"></label>
+<label>Senha<input name="senha" type="password" required minlength="6" autocomplete="current-password"></label>
+<button class="btn">Entrar</button><button type="button" id="criar">Criar conta</button><button type="button" id="esqueci">Esqueci a senha</button></form><p id="msg" role="status"></p></section>
+<main hidden>
 <header><h1 id="titulo"></h1><div class="mes"><button id="ant" aria-label="Mês anterior">‹</button><strong id="mes"></strong><button id="prox" aria-label="Próximo mês">›</button></div></header>
 <p id="aviso" role="status">Carregando…</p>
 <section id="tela"></section>
 </main>
-<button id="fab" aria-label="Novo lançamento">+</button>
-<nav id="nav"></nav>
+<button id="fab" hidden aria-label="Novo lançamento">+</button>
+<nav id="nav" hidden></nav>
 <dialog id="dlg">
 <form id="form">
 <label>Tipo<select name="tipo"><option value="despesa">Despesa</option><option value="receita">Receita</option><option value="guardar">Guardar dinheiro</option><option value="transferir">Transferir entre bancos</option></select></label>
@@ -68,7 +75,11 @@ input,select{display:block;width:100%;margin-top:4px;padding:10px;border:1px sol
 <button class="btn">Salvar lançamento</button> <button type="button" id="fechar">Cancelar</button>
 </form>
 </dialog>
-<script>
+<script type="module">
+import config from './config.js';
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js';
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendPasswordResetEmail,signOut} from 'https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js';
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,deleteDoc,onSnapshot} from 'https://www.gstatic.com/firebasejs/13.3.0/firebase-firestore.js';
 const $=s=>document.querySelector(s);
 const CATS=['Moradia','Alimentação','Transporte','Saúde','Estudos','Lazer','Outros'];
 const ABAS=[['Início','⌂'],['Lançamentos','☰'],['Agenda','▦'],['Planejar','◎'],['Mais','⋯']];
@@ -78,17 +89,52 @@ const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
 let aba=0,ref=new Date(),docs={},pronto=false,apagar=null;
 ref.setDate(1);
 
-function local(){try{localStorage.setItem('gastos',JSON.stringify(docs))}catch(e){$('#aviso').textContent='Não foi possível salvar neste navegador.'}}
-function salvar(id,d){
+let auth,db,uid=null,parar=null;
+const falhou=()=>$('#aviso').textContent='A alteração não foi salva na nuvem.';
+function salvar(id,v){
   if(!pronto)return;
-  if(d)docs[id]=d;else delete docs[id];
-  render();local();
+  const r=doc(db,'usuarios',uid,'itens',id);
+  (v?setDoc(r,v,{merge:id==='cfg'||id==='metas'}):deleteDoc(r)).catch(falhou);
+}
+function importar(n){
+  for(const [id,x] of Object.entries(n))if(!/^[\w-]+$/.test(id)||(x.tipo&&!(['receita','despesa','guardar','transferir'].includes(x.tipo)&&typeof x.conta==='string'&&Number.isFinite(x.valor)&&/^\d{4}-\d\d-\d\d$/.test(x.data))))throw 0;
+  for(const [id,x] of Object.entries(n))salvar(id,x);
+}
+const antigos=()=>{try{return JSON.parse(localStorage.getItem('gastos'))}catch(e){return null}};
+function mostrar(logado){
+  $('#login').hidden=logado;
+  for(const s of ['main','#nav','#fab'])$(s).hidden=!logado;
 }
 function iniciar(){
-  try{docs=JSON.parse(localStorage.getItem('gastos'))||{}}catch(e){$('#aviso').textContent='Não foi possível ler os dados salvos.';return}
-  pronto=true;$('#aviso').textContent='';render();
-  navigator.storage?.persist?.();
+  if(config.apiKey==='COLE_AQUI'){mostrar(false);$('#msg').textContent='Falta preencher o arquivo config.js.';return}
+  const app=initializeApp(config);
+  auth=getAuth(app);
+  db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+  onAuthStateChanged(auth,u=>{
+    parar?.();parar=null;docs={};pronto=false;uid=u?.uid||null;aba=0;$('#dlg').close();
+    mostrar(!!u);render();
+    if(!u)return;
+    $('#aviso').textContent='Carregando…';
+    parar=onSnapshot(collection(db,'usuarios',uid,'itens'),{includeMetadataChanges:true},s=>{
+      docs={};s.docs.forEach(x=>docs[x.id]=x.data());pronto=true;
+      $('#aviso').textContent=s.metadata.hasPendingWrites?'Aguardando envio para a nuvem…':s.metadata.fromCache?'Sem conexão com a nuvem no momento.':'';
+      render();
+    },()=>$('#aviso').textContent='Não foi possível carregar. Confira as regras do Firestore.');
+  });
 }
+const ERROS={'auth/invalid-credential':'E-mail ou senha incorretos.','auth/email-already-in-use':'Esse e-mail já tem conta.','auth/weak-password':'Use uma senha mais forte.','auth/network-request-failed':'Sem internet.','auth/admin-restricted-operation':'A criação de contas está desativada.'};
+async function tentar(acao,ok=''){
+  $('#msg').textContent='Aguarde…';
+  try{await acao();$('#msg').textContent=ok}catch(e){$('#msg').textContent=ERROS[e.code]||'Não deu certo ('+e.code+').'}
+}
+const ent=$('#entrar');
+ent.onsubmit=e=>{e.preventDefault();tentar(()=>signInWithEmailAndPassword(auth,ent.email.value,ent.senha.value))};
+$('#criar').onclick=()=>{if(ent.reportValidity())tentar(()=>createUserWithEmailAndPassword(auth,ent.email.value,ent.senha.value))};
+$('#esqueci').onclick=()=>{if(ent.email.reportValidity())tentar(()=>sendPasswordResetEmail(auth,ent.email.value),'Se houver conta, enviamos um e-mail para redefinir a senha.')};
+document.addEventListener('click',e=>{
+  if(e.target.id==='sair'){ent.reset();$('#msg').textContent='';signOut(auth)}
+  if(e.target.id==='enviar'){try{importar(antigos());$('#aviso').textContent='Dados deste aparelho enviados.'}catch(err){$('#aviso').textContent='Não foi possível enviar os dados antigos.'}}
+});
 const chave=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
 function contas(){
   const m=new Map();
@@ -133,7 +179,7 @@ function render(){
       const g=soma(doMes,'despesa',x=>x.cat===c),lim=+metas[c]||0;
       return `<div class="c" style="margin-bottom:10px"><label>${c}: gasto ${R(g)}${lim&&g>lim?' (acima do limite)':''}<input type="number" min="0" data-meta="${i}" value="${lim||''}" placeholder="Limite em R$"></label><progress style="width:100%;accent-color:var(--ac)" max="${lim||1}" value="${lim?Math.min(g,lim):0}"></progress></div>`}).join('');
   }else{
-    h='<div class="c"><p>Saldo inicial de cada conta</p>'+contas().map(n=>`<label>${esc(n)}<input type="number" step="0.01" data-cfg="${esc(n)}" value="${+cfg[n]||''}" placeholder="0,00"></label>`).join('')+'<label>Adicionar banco<input data-novo maxlength="30" placeholder="Nome do banco"></label></div><div class="c" style="margin-top:12px"><p>Cópia de segurança</p><button class="btn" id="exportar">Baixar backup</button><label style="margin-top:14px">Restaurar um backup<input type="file" id="importar" accept=".json"></label></div>';
+    h='<div class="c"><p>Saldo inicial de cada conta</p>'+contas().map(n=>`<label>${esc(n)}<input type="number" step="0.01" data-cfg="${esc(n)}" value="${+cfg[n]||''}" placeholder="0,00"></label>`).join('')+'<label>Adicionar banco<input data-novo maxlength="30" placeholder="Nome do banco"></label></div><div class="c" style="margin-top:12px"><p>Cópia de segurança</p><button class="btn" id="exportar">Baixar backup</button><label style="margin-top:14px">Restaurar um backup<input type="file" id="importar" accept=".json"></label></div><div class="c" style="margin-top:12px"><p>Conta: '+esc(auth?.currentUser?.email||'')+'</p>'+(antigos()?'<button class="btn" id="enviar">Enviar dados antigos deste aparelho</button> ':'')+'<button id="sair">Sair</button></div>';
   }
   $('#tela').innerHTML=h;
   $('#nav').innerHTML=ABAS.map(([n,i],k)=>`<button data-aba="${k}" class="${k===aba?'on':''}"><i>${i}</i>${n}</button>`).join('');
@@ -176,8 +222,7 @@ document.addEventListener('change',async e=>{
   if(e.target.id!=='importar'||!e.target.files[0])return;
   try{
     const n=JSON.parse(await e.target.files[0].text());
-    for(const x of Object.values(n))if(x.tipo&&!(['receita','despesa','guardar','transferir'].includes(x.tipo)&&typeof x.conta==='string'&&Number.isFinite(x.valor)&&/^\d{4}-\d\d-\d\d$/.test(x.data)))throw 0;
-    Object.assign(docs,n);render();local();$('#aviso').textContent='Backup restaurado.';
+    importar(n);$('#aviso').textContent='Backup restaurado.';
   }catch(err){$('#aviso').textContent='Esse arquivo não é um backup válido.'}
 });
 render();iniciar();
