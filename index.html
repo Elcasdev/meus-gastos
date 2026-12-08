@@ -60,7 +60,7 @@ input,select{display:block;width:100%;margin-top:4px;padding:10px;border:1px sol
 <label>Descrição<input name="nome" required maxlength="60"></label>
 <label>Valor (R$)<input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required></label>
 <label>Data<input name="data" type="date" required></label>
-<label>Conta<select name="conta"><option>Itaú</option><option>Dinheiro</option></select></label>
+<label>Conta<select name="conta"><option>Mercado Pago</option><option>Dinheiro</option></select></label>
 <label>Categoria<select name="cat"></select></label>
 <label>Situação<select name="pago"><option value="1">Já pago / recebido</option><option value="">Pendente</option></select></label>
 <button class="btn">Salvar lançamento</button> <button type="button" id="fechar">Cancelar</button>
@@ -82,9 +82,14 @@ function salvar(id,d){
   if(d)docs[id]=d;else delete docs[id];
   render();local();
 }
+function migrar(){
+  const v='Ita\u00fa',n='Mercado Pago';
+  for(const d of Object.values(docs))if(d.conta===v)d.conta=n;
+  if(docs.cfg&&v in docs.cfg){docs.cfg[n]=docs.cfg[v];delete docs.cfg[v]}
+}
 function iniciar(){
   try{docs=JSON.parse(localStorage.getItem('gastos'))||{}}catch(e){$('#aviso').textContent='Não foi possível ler os dados salvos.';return}
-  pronto=true;$('#aviso').textContent='';render();
+  migrar();pronto=true;$('#aviso').textContent='';render();
   navigator.storage?.persist?.();
 }
 const lista=()=>Object.entries(docs).filter(([,d])=>d.tipo).map(([id,d])=>({id,...d})).sort((a,b)=>a.data.localeCompare(b.data));
@@ -102,13 +107,13 @@ function render(){
   let h='';
   if(aba===0){
     const conta=n=>(+cfg[n]||0)+l.filter(x=>x.pago&&x.conta===n).reduce((s,x)=>s+(x.tipo==='receita'?x.valor:-x.valor),0);
-    const saldo=conta('Itaú')+conta('Dinheiro');
+    const saldo=conta('Mercado Pago')+conta('Dinheiro');
     const pend=l.filter(x=>!x.pago&&x.data.slice(0,7)<=m);
     const aPagar=soma(pend,'despesa'),aRec=soma(pend,'receita');
     const rec=soma(doMes,'receita'),des=soma(doMes,'despesa'),guar=soma(doMes,'guardar'),total=soma(l,'guardar',x=>x.pago);
     const pct=v=>rec?Math.round(v/rec*100)+'%':'0%';
     h=`<div class="c saldo"><small>Saldo disponível nas contas</small><b>${R(saldo)}</b><small>Previsão para o fim do mês: <strong>${R(saldo+aRec-aPagar-soma(pend,'guardar'))}</strong></small>
-    <div class="pills"><span>Itaú <strong>${R(conta('Itaú'))}</strong></span><span>Dinheiro <strong>${R(conta('Dinheiro'))}</strong></span></div></div><div class="grid">`+
+    <div class="pills"><span>Mercado Pago <strong>${R(conta('Mercado Pago'))}</strong></span><span>Dinheiro <strong>${R(conta('Dinheiro'))}</strong></span></div></div><div class="grid">`+
     card('Receitas',R(rec),'Recebido '+R(soma(doMes,'receita',x=>x.pago)),'rec')+
     card('Despesas',R(des),'Pago '+R(soma(doMes,'despesa',x=>x.pago)),'des')+
     card('Resultado do mês',R(rec-des),'Mês anterior '+R(soma(antes,'receita')-soma(antes,'despesa')),'res')+
@@ -124,7 +129,7 @@ function render(){
       const g=soma(doMes,'despesa',x=>x.cat===c),lim=+metas[c]||0;
       return `<div class="c" style="margin-bottom:10px"><label>${c}: gasto ${R(g)}${lim&&g>lim?' (acima do limite)':''}<input type="number" min="0" data-meta="${i}" value="${lim||''}" placeholder="Limite em R$"></label><progress style="width:100%;accent-color:var(--ac)" max="${lim||1}" value="${lim?Math.min(g,lim):0}"></progress></div>`}).join('');
   }else{
-    h='<div class="c"><p>Saldo inicial de cada conta</p>'+['Itaú','Dinheiro'].map(n=>`<label>${n}<input type="number" step="0.01" data-cfg="${n}" value="${+cfg[n]||''}" placeholder="0,00"></label>`).join('')+'</div><div class="c" style="margin-top:12px"><p>Cópia de segurança</p><button class="btn" id="exportar">Baixar backup</button><label style="margin-top:14px">Restaurar um backup<input type="file" id="importar" accept=".json"></label></div>';
+    h='<div class="c"><p>Saldo inicial de cada conta</p>'+['Mercado Pago','Dinheiro'].map(n=>`<label>${n}<input type="number" step="0.01" data-cfg="${n}" value="${+cfg[n]||''}" placeholder="0,00"></label>`).join('')+'</div><div class="c" style="margin-top:12px"><p>Cópia de segurança</p><button class="btn" id="exportar">Baixar backup</button><label style="margin-top:14px">Restaurar um backup<input type="file" id="importar" accept=".json"></label></div>';
   }
   $('#tela').innerHTML=h;
   $('#nav').innerHTML=ABAS.map(([n,i],k)=>`<button data-aba="${k}" class="${k===aba?'on':''}"><i>${i}</i>${n}</button>`).join('');
@@ -160,7 +165,7 @@ document.addEventListener('change',async e=>{
   try{
     const n=JSON.parse(await e.target.files[0].text());
     for(const x of Object.values(n))if(x.tipo&&!(['receita','despesa','guardar'].includes(x.tipo)&&Number.isFinite(x.valor)&&/^\d{4}-\d\d-\d\d$/.test(x.data)))throw 0;
-    Object.assign(docs,n);render();local();$('#aviso').textContent='Backup restaurado.';
+    Object.assign(docs,n);migrar();render();local();$('#aviso').textContent='Backup restaurado.';
   }catch(err){$('#aviso').textContent='Esse arquivo não é um backup válido.'}
 });
 render();iniciar();
