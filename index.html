@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meus Gastos</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="theme-color" content="#f5b5c6">
+<meta name="claude:search" content="Aplicativo de controle de gastos pessoais em português. Permite lançar receitas, despesas e valores guardados, ver saldo e previsão do mês, agenda de contas e limites por categoria. Visual em cartões em tons pastel, feito para celular.">
+<style>
+:root{--bg:#fdf9f4;--card:#fff;--ink:#2b2627;--mut:#7b7173;--line:#f0e3e0;--saldo:#f8deba;--rec:#bfe3e9;--recT:#1f7482;--des:#f7c6d1;--desT:#b83d60;--res:#fef0cb;--eco:#dbcfec;--ac:#b84a6b;--fab:#f5b5c6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#1d1819;--card:#292223;--ink:#f6eeee;--mut:#bcadb0;--line:#40353a;--saldo:#53412a;--rec:#1f444b;--recT:#9fe0ea;--des:#542b37;--desT:#ffadc2;--res:#4a4025;--eco:#3b3252;--ac:#ff9ab5;--fab:#8c3b55}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#1d1819;--card:#292223;--ink:#f6eeee;--mut:#bcadb0;--line:#40353a;--saldo:#53412a;--rec:#1f444b;--recT:#9fe0ea;--des:#542b37;--desT:#ffadc2;--res:#4a4025;--eco:#3b3252;--ac:#ff9ab5;--fab:#8c3b55}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:480px;margin:auto;padding:18px 16px 150px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px}
+h1{margin:0;font-size:1.8rem}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+.mes{border:1px solid var(--line);border-radius:30px;background:var(--card);display:flex;align-items:center;white-space:nowrap}
+.mes button{color:var(--ac);font-size:1.5rem;padding:6px 14px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:18px}
+.c small{display:block;color:var(--mut);font-size:.85rem}
+.c b{display:block;font-size:1.35rem;margin:6px 0 4px}
+.saldo{background:var(--saldo);border:0;margin-bottom:14px}
+.saldo b{font-size:2.5rem}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.pills span{background:var(--card);border-radius:20px;padding:7px 14px;font-size:.9rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.item{display:flex;align-items:center;gap:10px;margin-bottom:8px;padding:12px 14px}
+.item div{flex:1;min-width:0;overflow-wrap:anywhere}
+.chip{border:1px solid var(--line);border-radius:20px;padding:5px 10px;font-size:.8rem}
+.vazio{color:var(--mut);text-align:center;padding:40px 10px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding:6px 0 calc(6px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;max-width:96px;font-size:.72rem;color:var(--mut)}
+nav button i{display:block;font-style:normal;font-size:1.4rem}
+nav .on{color:var(--ac);font-weight:700}
+#fab{position:fixed;right:max(18px,calc(50% - 230px));bottom:calc(82px + env(safe-area-inset-bottom,0px));width:60px;height:60px;border-radius:50%;background:var(--fab);font-size:2rem}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:22px;width:min(92vw,420px)}
+label{display:block;font-size:.85rem;color:var(--mut);margin-bottom:10px}
+input,select{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.btn{background:var(--fab);border-radius:14px;padding:11px 18px;font-weight:600}
+#aviso{color:var(--desT);font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+<header><h1 id="titulo"></h1><div class="mes"><button id="ant" aria-label="Mês anterior">‹</button><strong id="mes"></strong><button id="prox" aria-label="Próximo mês">›</button></div></header>
+<p id="aviso" role="status">Carregando…</p>
+<section id="tela"></section>
+</main>
+<button id="fab" aria-label="Novo lançamento">+</button>
+<nav id="nav"></nav>
+<dialog id="dlg">
+<form id="form">
+<label>Tipo<select name="tipo"><option value="despesa">Despesa</option><option value="receita">Receita</option><option value="guardar">Guardar dinheiro</option></select></label>
+<label>Descrição<input name="nome" required maxlength="60"></label>
+<label>Valor (R$)<input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required></label>
+<label>Data<input name="data" type="date" required></label>
+<label>Conta<select name="conta"><option>Itaú</option><option>Dinheiro</option></select></label>
+<label>Categoria<select name="cat"></select></label>
+<label>Situação<select name="pago"><option value="1">Já pago / recebido</option><option value="">Pendente</option></select></label>
+<button class="btn">Salvar lançamento</button> <button type="button" id="fechar">Cancelar</button>
+</form>
+</dialog>
+<script>
+const $=s=>document.querySelector(s);
+const CATS=['Moradia','Alimentação','Transporte','Saúde','Estudos','Lazer','Outros'];
+const ABAS=[['Início','⌂'],['Lançamentos','☰'],['Agenda','▦'],['Planejar','◎'],['Mais','⋯']];
+const R=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+let aba=0,ref=new Date(),docs={},pronto=false,apagar=null;
+ref.setDate(1);
+
+function local(){try{localStorage.setItem('gastos',JSON.stringify(docs))}catch(e){$('#aviso').textContent='Não foi possível salvar neste navegador.'}}
+function salvar(id,d){
+  if(!pronto)return;
+  if(d)docs[id]=d;else delete docs[id];
+  render();local();
+}
+function iniciar(){
+  try{docs=JSON.parse(localStorage.getItem('gastos'))||{}}catch(e){$('#aviso').textContent='Não foi possível ler os dados salvos.';return}
+  pronto=true;$('#aviso').textContent='';render();
+  navigator.storage?.persist?.();
+}
+const lista=()=>Object.entries(docs).filter(([,d])=>d.tipo).map(([id,d])=>({id,...d})).sort((a,b)=>a.data.localeCompare(b.data));
+const soma=(l,t,f=()=>true)=>l.filter(x=>x.tipo===t&&f(x)).reduce((s,x)=>s+x.valor,0);
+const card=(t,v,s,cor)=>`<div class="c" ${cor?`style="background:var(--${cor})"`:''}><small>${t}</small><b>${v}</b><small>${s}</small></div>`;
+const linha=x=>`<div class="c item"><div>${esc(x.nome)}<small>${x.data.split('-').reverse().join('/')}, ${esc(x.conta)}, ${esc(x.cat)}</small></div>
+<div style="flex:none;text-align:right;color:var(--${x.tipo==='despesa'?'desT':'recT'})">${x.tipo==='receita'?'+':'−'} ${R(x.valor)}<br>
+<button class="chip" data-pago="${esc(x.id)}">${x.pago?'✓ Pago':'Pendente'}</button> <button class="chip" data-del="${esc(x.id)}">${apagar===x.id?'Excluir?':'✕'}</button></div></div>`;
+
+function render(){
+  const m=iso(ref).slice(0,7),ant=iso(new Date(ref.getFullYear(),ref.getMonth()-1,1)).slice(0,7);
+  const l=lista(),doMes=l.filter(x=>x.data.startsWith(m)),antes=l.filter(x=>x.data.startsWith(ant)),cfg=docs.cfg||{},metas=docs.metas||{};
+  $('#titulo').textContent=ABAS[aba][0];
+  $('#mes').textContent=ref.toLocaleDateString('pt-BR',{month:'short'}).replace('.','').replace(/^./,c=>c.toUpperCase())+' '+ref.getFullYear();
+  let h='';
+  if(aba===0){
+    const conta=n=>(+cfg[n]||0)+l.filter(x=>x.pago&&x.conta===n).reduce((s,x)=>s+(x.tipo==='receita'?x.valor:-x.valor),0);
+    const saldo=conta('Itaú')+conta('Dinheiro');
+    const pend=l.filter(x=>!x.pago&&x.data.slice(0,7)<=m);
+    const aPagar=soma(pend,'despesa'),aRec=soma(pend,'receita');
+    const rec=soma(doMes,'receita'),des=soma(doMes,'despesa'),guar=soma(doMes,'guardar'),total=soma(l,'guardar',x=>x.pago);
+    const pct=v=>rec?Math.round(v/rec*100)+'%':'0%';
+    h=`<div class="c saldo"><small>Saldo disponível nas contas</small><b>${R(saldo)}</b><small>Previsão para o fim do mês: <strong>${R(saldo+aRec-aPagar-soma(pend,'guardar'))}</strong></small>
+    <div class="pills"><span>Itaú <strong>${R(conta('Itaú'))}</strong></span><span>Dinheiro <strong>${R(conta('Dinheiro'))}</strong></span></div></div><div class="grid">`+
+    card('Receitas',R(rec),'Recebido '+R(soma(doMes,'receita',x=>x.pago)),'rec')+
+    card('Despesas',R(des),'Pago '+R(soma(doMes,'despesa',x=>x.pago)),'des')+
+    card('Resultado do mês',R(rec-des),'Mês anterior '+R(soma(antes,'receita')-soma(antes,'despesa')),'res')+
+    card('Patrimônio líquido',R(saldo+total),'Guardado '+R(total))+
+    card('A pagar',R(aPagar),'até o fim do mês')+card('A receber',R(aRec),'até o fim do mês')+
+    card('Renda comprometida',pct(des),'despesas ÷ receitas')+card('Renda economizada',pct(guar),R(guar)+' guardados','eco')+'</div>';
+  }else if(aba===1){
+    h=doMes.map(linha).reverse().join('')||'<p class="vazio">Nenhum lançamento neste mês. Toque em + para adicionar.</p>';
+  }else if(aba===2){
+    h=l.filter(x=>!x.pago&&x.data.slice(0,7)<=m).map(linha).join('')||'<p class="vazio">Nenhuma conta pendente até o fim deste mês.</p>';
+  }else if(aba===3){
+    h='<p class="vazio" style="padding:0">Defina um limite mensal por categoria.</p>'+CATS.map((c,i)=>{
+      const g=soma(doMes,'despesa',x=>x.cat===c),lim=+metas[c]||0;
+      return `<div class="c" style="margin-bottom:10px"><label>${c}: gasto ${R(g)}${lim&&g>lim?' (acima do limite)':''}<input type="number" min="0" data-meta="${i}" value="${lim||''}" placeholder="Limite em R$"></label><progress style="width:100%;accent-color:var(--ac)" max="${lim||1}" value="${lim?Math.min(g,lim):0}"></progress></div>`}).join('');
+  }else{
+    h='<div class="c"><p>Saldo inicial de cada conta</p>'+['Itaú','Dinheiro'].map(n=>`<label>${n}<input type="number" step="0.01" data-cfg="${n}" value="${+cfg[n]||''}" placeholder="0,00"></label>`).join('')+'</div><div class="c" style="margin-top:12px"><p>Cópia de segurança</p><button class="btn" id="exportar">Baixar backup</button><label style="margin-top:14px">Restaurar um backup<input type="file" id="importar" accept=".json"></label></div>';
+  }
+  $('#tela').innerHTML=h;
+  $('#nav').innerHTML=ABAS.map(([n,i],k)=>`<button data-aba="${k}" class="${k===aba?'on':''}"><i>${i}</i>${n}</button>`).join('');
+}
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const {aba:a,pago,del}=b.dataset;
+  if(a){aba=+a;apagar=null;render()}
+  if(pago){const d=docs[pago];salvar(pago,{...d,pago:!d.pago})}
+  if(del){if(apagar===del){apagar=null;salvar(del,null)}else{apagar=del;render()}}
+});
+document.addEventListener('change',e=>{
+  const {meta,cfg}=e.target.dataset,v=+e.target.value||0;
+  if(meta)salvar('metas',{...docs.metas,[CATS[meta]]:v});
+  if(cfg)salvar('cfg',{...docs.cfg,[cfg]:v});
+});
+const f=$('#form');
+f.cat.innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');
+$('#fab').onclick=()=>{if(!pronto)return;f.reset();f.data.value=iso(new Date()).startsWith(iso(ref).slice(0,7))?iso(new Date()):iso(ref);$('#dlg').showModal()};
+$('#fechar').onclick=()=>$('#dlg').close();
+f.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.valor=+d.valor;d.pago=!!d.pago;salvar('l'+Date.now()+Math.random().toString(36).slice(2,6),d);$('#dlg').close()};
+$('#ant').onclick=()=>{ref.setMonth(ref.getMonth()-1);render()};
+$('#prox').onclick=()=>{ref.setMonth(ref.getMonth()+1);render()};
+document.addEventListener('click',e=>{
+  if(e.target.id!=='exportar')return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(docs)],{type:'application/json'}));
+  a.download='meus-gastos-'+iso(new Date())+'.json';a.click();
+});
+document.addEventListener('change',async e=>{
+  if(e.target.id!=='importar'||!e.target.files[0])return;
+  try{
+    const n=JSON.parse(await e.target.files[0].text());
+    for(const x of Object.values(n))if(x.tipo&&!(['receita','despesa','guardar'].includes(x.tipo)&&Number.isFinite(x.valor)&&/^\d{4}-\d\d-\d\d$/.test(x.data)))throw 0;
+    Object.assign(docs,n);render();local();$('#aviso').textContent='Backup restaurado.';
+  }catch(err){$('#aviso').textContent='Esse arquivo não é um backup válido.'}
+});
+render();iniciar();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
